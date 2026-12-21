@@ -1,29 +1,40 @@
-﻿using Microsoft.AspNetCore.Builder;
+﻿using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using OneTimePasswordAuth.Database.AppDbContextModels;
 using OneTimePasswordAuth.Domain.Features.Auth;
 using OneTimePasswordAuth.Domain.Features.User;
+using System.Text;
 
-namespace OneTimePasswordAuth.Domain
+namespace OneTimePasswordAuth.Domain;
+
+public static class FeatureManager
 {
-    public static class FeatureManager
+    public static IServiceCollection AddDomain(this IServiceCollection services, IConfiguration configuration)
     {
-        public static void AddDomain(this WebApplicationBuilder builder)
-        {
-            //var connectionString = builder.Configuration.GetConnectionString("DbConnection")
-            //    ?? throw new InvalidOperationException("Connection string 'DbConnection' is missing in appsettings.json.");
+        var connectionString = configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is missing in appsettings.json.");
 
-            //builder.Services.AddDbContext<AppDbContext>(options =>
-            //    options.UseSqlite(connectionString));
+        services.AddOptions<Features.Auth.TokenOptions>()
+            .Bind(configuration.GetSection(Features.Auth.TokenOptions.SectionName))
+            .Validate(o => !string.IsNullOrWhiteSpace(o.Issuer), "Jwt:Issuer is required.")
+            .Validate(o => !string.IsNullOrWhiteSpace(o.Audience), "Jwt:Audience is required.")
+            .Validate(o => Encoding.UTF8.GetByteCount(o.Key) >= 32, "Jwt:Key must be at least 32 bytes.")
+            .Validate(o => o.AccessTokenMinutes > 0, "Jwt:AccessTokenMinutes must be greater than 0.")
+            .Validate(o => o.PasswordChangeTokenMinutes > 0, "Jwt:PasswordChangeTokenMinutes must be greater than 0.")
+            .Validate(o => o.RefreshTokenDays > 0, "Jwt:RefreshTokenDays must be greater than 0.")
+            .ValidateOnStart();
 
-            builder.Services.AddScoped<IAuthService, AuthService>();
-            builder.Services.AddScoped<IUserService, UserService>();
+        services.AddDbContext<AppDbContext>(options =>
+            options.UseSqlServer(connectionString));
 
-            //var dbOptions = new DbContextOptionsBuilder<AppDbContext>()
-            //    .UseSqlite(connectionString)
-            //    .Options;
+        services.AddSingleton(TimeProvider.System);
+        services.AddScoped<IPasswordHasher<TblUser>, PasswordHasher<TblUser>>();
+        services.AddScoped<ITokenService, TokenService>();
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserService, UserService>();
 
-            //using var db = new AppDbContext(dbOptions);
-            //DbInitializer.Initialize(db);
-        }
+        return services;
     }
 }
